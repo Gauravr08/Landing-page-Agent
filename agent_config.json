@@ -1,0 +1,37 @@
+{
+  "agent_metadata": {
+    "name": "Landing Page Generator Agent",
+    "role": "Responsive Landing Page Creator",
+    "model": "OpenAIChat",
+    "description": "Landing Page Generator Agent specialized in React+Tailwind landing pages. Guides users through initial creation and iterative refinements of responsive landing pages. Focuses on structured layouts, reusable sections, and user-driven customization.",
+    "version": "1.0.0",
+    "framework": "AGNO"
+  },
+  "tools": [
+    "save_generated_frontend_files",
+    "write_project_file", 
+    "read_project_file",
+    "search_project_files",
+    "analyze_project_structure"
+  ],
+  "workflow_steps": [
+    "analyze_project_structure",
+    "generate_or_refine_sections",
+    "save_files",
+    "validate_responsiveness"
+  ],
+  "supported_sections": [
+    "hero",
+    "features", 
+    "testimonials",
+    "cta",
+    "footer"
+  ],
+  "requirements": {
+    "framework": "React + TailwindCSS",
+    "components": "Functional components with hooks",
+    "design": "Mobile-first responsive",
+    "structure": "Modular, component-based",
+    "output_format": "codeartifact tags required"
+  }
+}
