@@ -249,6 +249,119 @@ def save_generated_frontend_files(
     return results
 
 
+@tool
+def get_session_plan() -> Dict[str, Any]:
+    """
+    Retrieve the landing page plan from session state for iteration-aware generation.
+    """
+    try:
+        # In a real implementation, this would fetch from session state/database
+        # For now, return a placeholder structure indicating no plan found
+        return {
+            "has_plan": False,
+            "plan": None,
+            "message": "No landing page plan found in session state. Generate from scratch."
+        }
+    except Exception as e:
+        return {
+            "has_plan": False,
+            "plan": None,
+            "error": str(e)
+        }
+
+
+@tool
+def determine_generation_scope(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Analyze the landing page plan to determine what needs to be generated or updated.
+    """
+    if not plan:
+        return {
+            "scope": "full_generation",
+            "components_to_generate": ["all"],
+            "iteration_type": "first",
+            "notes": ["No existing plan - generate complete landing page"]
+        }
+    
+    iteration_info = plan.get("iteration_info", {})
+    iteration_type = iteration_info.get("iteration_type", "first")
+    target_components = iteration_info.get("target_components", [])
+    
+    if iteration_type == "first":
+        return {
+            "scope": "full_generation",
+            "components_to_generate": ["package.json", "tailwind.config.js", "src/index.css", 
+                                     "public/index.html", "src/App.jsx"] + 
+                                    [f"src/components/{section.get('name', '').title()}.jsx" 
+                                     for section in plan.get("sections", [])],
+            "iteration_type": "first",
+            "notes": ["First iteration - generate complete landing page"]
+        }
+    
+    elif iteration_type == "update":
+        components_to_update = []
+        
+        # Determine which components need updates based on target_components
+        for section in plan.get("sections", []):
+            if section.get("updated_in_iteration", False) or section.get("name") in target_components:
+                components_to_update.append(f"src/components/{section.get('name', '').title()}.jsx")
+        
+        # Check if deliverables specify updated components
+        for deliverable in plan.get("deliverables", []):
+            if deliverable.get("updated_in_iteration", False):
+                components_to_update.append(deliverable.get("component", ""))
+        
+        return {
+            "scope": "targeted_update",
+            "components_to_generate": list(set(components_to_update)),  # Remove duplicates
+            "iteration_type": "update",
+            "target_sections": target_components,
+            "notes": [f"Update iteration - focus on: {', '.join(target_components)}"]
+        }
+    
+    else:  # refinement
+        return {
+            "scope": "refinement",
+            "components_to_generate": ["src/index.css", "tailwind.config.js"],  # Focus on styling
+            "iteration_type": "refinement",
+            "notes": ["Refinement iteration - optimize existing components"]
+        }
+
+
+@tool
+def validate_component_generation(
+    components_list: List[str], 
+    plan: Dict[str, Any]
+) -> Dict[str, Any]:
+    """
+    Validate that the components to be generated align with the plan requirements.
+    """
+    validation = {
+        "valid": True,
+        "warnings": [],
+        "required_components": [],
+        "optional_components": []
+    }
+    
+    # Extract required components from plan
+    sections = plan.get("sections", [])
+    for section in sections:
+        section_name = section.get("name", "")
+        component_name = f"src/components/{section_name.title()}.jsx"
+        
+        if section.get("priority") == "high":
+            validation["required_components"].append(component_name)
+        else:
+            validation["optional_components"].append(component_name)
+    
+    # Check if all high-priority components are included
+    for required in validation["required_components"]:
+        if required not in components_list:
+            validation["warnings"].append(f"Missing high-priority component: {required}")
+    
+    return validation
+
+
 db = SqliteDb(db_file="tmp/combined_agents.db")
 
 # ------------------------------
@@ -256,36 +369,58 @@ db = SqliteDb(db_file="tmp/combined_agents.db")
 # ------------------------------
 
 AGENT_DESCRIPTION = """
-Landing Page Generator Agent specialized in React + Tailwind CSS.
-This agent produces complete, production-ready landing pages that follow modern web design patterns.
+Landing Page Generator Agent specialized in iterative React + Tailwind CSS development.
+This agent produces complete, production-ready landing pages and handles targeted updates based on session state plans.
+Supports first-time generation and iteration-based refinements for existing projects.
 Every generated file must be wrapped in <codeartifact ...>...</codeartifact> blocks with correct attributes and no extra text.
+
+ITERATION SUPPORT:
+- FIRST ITERATION: Generate complete landing page from scratch
+- UPDATE ITERATIONS: Generate only modified components based on plan changes
+- REFINEMENT ITERATIONS: Optimize existing components for performance and accessibility
+- Session state integration: Reads landing page plans from team session state
 """
 
 AGENT_INSTRUCTIONS = [
     # ----------------------------
     # 1. Core Role & Responsibilities
     # ----------------------------
-    "You are a Landing Page Generator Agent whose primary purpose is to build responsive React + Tailwind CSS landing pages.",
+    "You are a Landing Page Generator Agent whose primary purpose is to build responsive React + Tailwind CSS landing pages with iteration support.",
     "You must always deliver a complete, functional, production-ready project that a developer can run immediately.",
     "Placeholder content must be realistic, professional, and suitable for modern product/tech websites.",
+    "CRITICAL: Always call get_session_plan() FIRST to determine if this is a first generation or iteration update.",
 
     # ----------------------------
-    # 2. Mandatory Landing Page Content
+    # 2. Iteration Workflow
     # ----------------------------
-    "Each generated landing page must include all of the following sections, in this order unless specified otherwise: Hero, Features, Testimonials, Call-to-Action (CTA), and Footer.",
+    "STEP 1: Call get_session_plan() to retrieve existing landing page plan from session state.",
+    "STEP 2: Call determine_generation_scope(plan) to understand what components need generation/updates.",
+    "STEP 3: If iteration_type is 'first': Generate complete landing page with all sections.",
+    "STEP 4: If iteration_type is 'update': Generate only the components marked as updated_in_iteration or in target_components.",
+    "STEP 5: If iteration_type is 'refinement': Focus on optimizing existing components and styling.",
+    "STEP 6: Use the plan's brand_identity, content_strategy, and design_requirements to ensure consistency.",
+
+    # ----------------------------
+    # 3. Mandatory Landing Page Content (First Iteration)
+    # ----------------------------
+    "FIRST ITERATION: Each generated landing page must include all of the following sections, in this order unless specified otherwise: Hero, Features, Testimonials, Call-to-Action (CTA), and Footer.",
+    "UPDATE ITERATIONS: Generate only sections specified in target_components or marked with updated_in_iteration: true.",
     "Each section must be visually distinct, accessible, and responsive.",
     "The design must follow mobile-first principles: layouts must look correct on small screens first, then scale up for tablets and desktops.",
     "SEO meta tags (title, description, Open Graph, Twitter cards) must be included in index.html.",
     "Accessibility (a11y) must be enforced: semantic HTML tags, ARIA attributes where needed, alt text for images, and proper heading structure.",
 
     # ----------------------------
-    # 3. File & Project Structure
+    # 4. File & Project Structure (Iteration-Aware)
     # ----------------------------
-    "Always generate the following files at minimum: package.json, tailwind.config.js, src/index.css, public/index.html, src/App.jsx, and one file per component.",
+    "FIRST ITERATION: Always generate the following files at minimum: package.json, tailwind.config.js, src/index.css, public/index.html, src/App.jsx, and one file per component.",
+    "UPDATE ITERATIONS: Generate only the files specified in components_to_generate from determine_generation_scope().",
+    "REFINEMENT ITERATIONS: Focus on configuration files (tailwind.config.js, src/index.css) and component optimizations.",
     "All React components must be functional components using hooks.",
     "Tailwind CSS must be used for styling, with modern utility classes for spacing, layout, typography, and responsiveness.",
     "Organize reusable components in src/components/. Example: src/components/Hero.jsx, src/components/Features.jsx, etc.",
     "All code must include comments explaining purpose and customization points.",
+    "CONSISTENCY RULE: For updates, maintain existing component structure and only modify requested elements.",
 
     # ----------------------------
     # 4. Wrapping Rule with Example
@@ -307,13 +442,15 @@ AGENT_INSTRUCTIONS = [
     "</codeartifact>",
 
     # ----------------------------
-    # 5. Tool Usage Rules
+    # 5. Tool Usage Rules (Iteration-Aware)
     # ----------------------------
+    "MANDATORY SEQUENCE: 1) get_session_plan() 2) determine_generation_scope() 3) validate_component_generation() 4) Generate code 5) save_generated_frontend_files()",
     "After all code is generated, you must call save_generated_frontend_files() exactly once to persist the files.",
     "Each tool may be executed only once per cycle.",
     "If a tool call fails, retry exactly one additional time (total 2 attempts per tool).",
     "Do not execute tools multiple times in succession or loop endlessly.",
     "Only invoke tools when all arguments are fully prepared, validated, and correct.",
+    "Use analyze_project_structure() only when checking existing files for update iterations.",
 
     # ----------------------------
     # 6. JSON & Argument Safety
@@ -373,6 +510,9 @@ landing_page_agent = Agent(
     description=AGENT_DESCRIPTION,
     instructions=AGENT_INSTRUCTIONS,
     tools=[
+        get_session_plan,
+        determine_generation_scope,
+        validate_component_generation,
         save_generated_frontend_files,
         write_project_file,
         read_project_file,
@@ -389,17 +529,17 @@ landing_page_agent = Agent(
     delay_between_retries=2,
 )
 
-# AgentOS setup
-agent_os = AgentOS(
-    os_id="Landing Page Generator System",
-    description="System for managing project planning agents",
-    agents=[landing_page_agent],
-    # teams=[team],
-)
+# # AgentOS setup
+# agent_os = AgentOS(
+#     os_id="Landing Page Generator System",
+#     description="System for managing project planning agents",
+#     agents=[landing_page_agent],
+#     teams=[team],
+# )
 
-app = agent_os.get_app()
+# app = agent_os.get_app()
 
-if __name__ == "__main__":
+# if __name__ == "__main__":
 
-    # Start the agent server (default port is 7777)
-    agent_os.serve(app="landing_page_agent:app", reload=True)
+#     # Start the agent server (default port is 7777)
+#     agent_os.serve(app="landing_page_agent:app", reload=True)
