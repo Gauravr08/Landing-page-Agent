@@ -260,14 +260,10 @@ def get_session_plan() -> Dict[str, Any]:
         return {
             "has_plan": False,
             "plan": None,
-            "message": "No landing page plan found in session state. Generate from scratch."
+            "message": "No landing page plan found in session state. Generate from scratch.",
         }
     except Exception as e:
-        return {
-            "has_plan": False,
-            "plan": None,
-            "error": str(e)
-        }
+        return {"has_plan": False, "plan": None, "error": str(e)}
 
 
 @tool
@@ -280,58 +276,74 @@ def determine_generation_scope(plan: Dict[str, Any]) -> Dict[str, Any]:
             "scope": "full_generation",
             "components_to_generate": ["all"],
             "iteration_type": "first",
-            "notes": ["No existing plan - generate complete landing page"]
+            "notes": ["No existing plan - generate complete landing page"],
         }
-    
+
     iteration_info = plan.get("iteration_info", {})
     iteration_type = iteration_info.get("iteration_type", "first")
     target_components = iteration_info.get("target_components", [])
-    
+
     if iteration_type == "first":
         return {
             "scope": "full_generation",
-            "components_to_generate": ["package.json", "tailwind.config.js", "src/index.css", 
-                                     "public/index.html", "src/App.jsx"] + 
-                                    [f"src/components/{section.get('name', '').title()}.jsx" 
-                                     for section in plan.get("sections", [])],
+            "components_to_generate": [
+                "package.json",
+                "tailwind.config.js",
+                "src/index.css",
+                "public/index.html",
+                "src/App.jsx",
+            ]
+            + [
+                f"src/components/{section.get('name', '').title()}.jsx"
+                for section in plan.get("sections", [])
+            ],
             "iteration_type": "first",
-            "notes": ["First iteration - generate complete landing page"]
+            "notes": ["First iteration - generate complete landing page"],
         }
-    
+
     elif iteration_type == "update":
         components_to_update = []
-        
+
         # Determine which components need updates based on target_components
         for section in plan.get("sections", []):
-            if section.get("updated_in_iteration", False) or section.get("name") in target_components:
-                components_to_update.append(f"src/components/{section.get('name', '').title()}.jsx")
-        
+            if (
+                section.get("updated_in_iteration", False)
+                or section.get("name") in target_components
+            ):
+                components_to_update.append(
+                    f"src/components/{section.get('name', '').title()}.jsx"
+                )
+
         # Check if deliverables specify updated components
         for deliverable in plan.get("deliverables", []):
             if deliverable.get("updated_in_iteration", False):
                 components_to_update.append(deliverable.get("component", ""))
-        
+
         return {
             "scope": "targeted_update",
-            "components_to_generate": list(set(components_to_update)),  # Remove duplicates
+            "components_to_generate": list(
+                set(components_to_update)
+            ),  # Remove duplicates
             "iteration_type": "update",
             "target_sections": target_components,
-            "notes": [f"Update iteration - focus on: {', '.join(target_components)}"]
+            "notes": [f"Update iteration - focus on: {', '.join(target_components)}"],
         }
-    
+
     else:  # refinement
         return {
             "scope": "refinement",
-            "components_to_generate": ["src/index.css", "tailwind.config.js"],  # Focus on styling
+            "components_to_generate": [
+                "src/index.css",
+                "tailwind.config.js",
+            ],  # Focus on styling
             "iteration_type": "refinement",
-            "notes": ["Refinement iteration - optimize existing components"]
+            "notes": ["Refinement iteration - optimize existing components"],
         }
 
 
 @tool
 def validate_component_generation(
-    components_list: List[str], 
-    plan: Dict[str, Any]
+    components_list: List[str], plan: Dict[str, Any]
 ) -> Dict[str, Any]:
     """
     Validate that the components to be generated align with the plan requirements.
@@ -340,26 +352,248 @@ def validate_component_generation(
         "valid": True,
         "warnings": [],
         "required_components": [],
-        "optional_components": []
+        "optional_components": [],
     }
-    
+
     # Extract required components from plan
     sections = plan.get("sections", [])
     for section in sections:
         section_name = section.get("name", "")
         component_name = f"src/components/{section_name.title()}.jsx"
-        
+
         if section.get("priority") == "high":
             validation["required_components"].append(component_name)
         else:
             validation["optional_components"].append(component_name)
-    
+
     # Check if all high-priority components are included
     for required in validation["required_components"]:
         if required not in components_list:
-            validation["warnings"].append(f"Missing high-priority component: {required}")
-    
+            validation["warnings"].append(
+                f"Missing high-priority component: {required}"
+            )
+
     return validation
+
+
+@tool
+def determine_ui_library(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Determine the best UI component library based on design requirements and business type.
+    """
+    design_requirements = plan.get("design_requirements", {})
+    business_type = plan.get("business_type", "")
+    brand_tone = plan.get("brand_identity", {}).get("tone", "modern")
+
+    ui_recommendation = {
+        "primary_library": "shadcn",
+        "secondary_library": "tailwind",
+        "reasoning": "",
+        "components_to_use": [],
+        "package_dependencies": [],
+    }
+
+    style = design_requirements.get("style", "modern")
+
+    # Determine primary UI library based on design style and business type
+    if style in ["modern", "minimal", "tech"] or business_type in ["startup", "saas"]:
+        ui_recommendation["primary_library"] = "shadcn"
+        ui_recommendation["reasoning"] = (
+            "Shadcn/ui chosen for modern, clean design with excellent accessibility"
+        )
+        ui_recommendation["components_to_use"] = [
+            "Button",
+            "Card",
+            "Input",
+            "Label",
+            "Textarea",
+            "Badge",
+            "Avatar",
+            "Separator",
+            "Sheet",
+            "Dialog",
+            "Accordion",
+        ]
+        ui_recommendation["package_dependencies"] = [
+            "@radix-ui/react-accordion",
+            "@radix-ui/react-avatar",
+            "@radix-ui/react-dialog",
+            "@radix-ui/react-label",
+            "@radix-ui/react-separator",
+            "@radix-ui/react-sheet",
+            "class-variance-authority",
+            "clsx",
+            "tailwind-merge",
+        ]
+
+    elif style in ["corporate", "professional"] or business_type in [
+        "agency",
+        "nonprofit",
+    ]:
+        ui_recommendation["primary_library"] = "mui"
+        ui_recommendation["reasoning"] = (
+            "Material-UI chosen for professional, corporate design with comprehensive components"
+        )
+        ui_recommendation["components_to_use"] = [
+            "Button",
+            "Card",
+            "TextField",
+            "Typography",
+            "Container",
+            "Grid",
+            "Paper",
+            "AppBar",
+            "Drawer",
+            "Fab",
+            "Chip",
+        ]
+        ui_recommendation["package_dependencies"] = [
+            "@mui/material",
+            "@mui/icons-material",
+            "@emotion/react",
+            "@emotion/styled",
+        ]
+
+    elif style in ["creative", "elegant"] or business_type == "portfolio":
+        ui_recommendation["primary_library"] = "shadcn"
+        ui_recommendation["secondary_library"] = "custom"
+        ui_recommendation["reasoning"] = (
+            "Shadcn/ui with custom Tailwind styling for creative, unique design"
+        )
+        ui_recommendation["components_to_use"] = [
+            "Button",
+            "Card",
+            "Badge",
+            "Avatar",
+            "Separator",
+            "Sheet",
+        ]
+        ui_recommendation["package_dependencies"] = [
+            "@radix-ui/react-avatar",
+            "@radix-ui/react-dialog",
+            "@radix-ui/react-separator",
+            "class-variance-authority",
+            "clsx",
+            "tailwind-merge",
+            "framer-motion",
+        ]
+
+    else:  # Default to Shadcn for versatility
+        ui_recommendation["primary_library"] = "shadcn"
+        ui_recommendation["reasoning"] = (
+            "Shadcn/ui chosen as default for versatile, accessible components"
+        )
+        ui_recommendation["components_to_use"] = [
+            "Button",
+            "Card",
+            "Input",
+            "Label",
+            "Badge",
+            "Avatar",
+        ]
+        ui_recommendation["package_dependencies"] = [
+            "@radix-ui/react-avatar",
+            "@radix-ui/react-label",
+            "class-variance-authority",
+            "clsx",
+            "tailwind-merge",
+        ]
+
+    return ui_recommendation
+
+
+@tool
+def generate_ui_component_imports(
+    ui_library: str, components: List[str]
+) -> Dict[str, str]:
+    """
+    Generate the appropriate import statements for the chosen UI library components.
+    """
+    imports = {"shadcn_imports": "", "mui_imports": "", "utility_imports": ""}
+
+    if ui_library == "shadcn":
+        # Shadcn/ui imports (assuming components are in @/components/ui)
+        shadcn_components = []
+        for component in components:
+            shadcn_components.append(component)
+
+        imports["shadcn_imports"] = (
+            f"import {{ {', '.join(shadcn_components)} }} from '@/components/ui'"
+        )
+        imports["utility_imports"] = "import { cn } from '@/lib/utils'"
+
+    elif ui_library == "mui":
+        # Material-UI imports
+        mui_components = []
+        for component in components:
+            mui_components.append(component)
+
+        imports["mui_imports"] = (
+            f"import {{ {', '.join(mui_components)} }} from '@mui/material'"
+        )
+        imports["utility_imports"] = "import { styled } from '@mui/material/styles'"
+
+    return imports
+
+
+@tool
+def get_component_examples(ui_library: str, component_type: str) -> Dict[str, str]:
+    """
+    Get example code snippets for specific UI components based on the library.
+    """
+    examples = {
+        "shadcn": {
+            "button": """<Button variant="default" size="lg" className="bg-primary text-primary-foreground hover:bg-primary/90">
+  Get Started
+</Button>""",
+            "card": """<Card className="w-full max-w-md">
+  <CardHeader>
+    <CardTitle>Feature Title</CardTitle>
+    <CardDescription>Feature description goes here</CardDescription>
+  </CardHeader>
+  <CardContent>
+    <p>Card content</p>
+  </CardContent>
+</Card>""",
+            "input": """<div className="grid w-full max-w-sm items-center gap-1.5">
+  <Label htmlFor="email">Email</Label>
+  <Input type="email" id="email" placeholder="Email" />
+</div>""",
+            "badge": """<Badge variant="secondary">New</Badge>""",
+            "avatar": """<Avatar>
+  <AvatarImage src="/avatar.jpg" alt="User" />
+  <AvatarFallback>CN</AvatarFallback>
+</Avatar>""",
+        },
+        "mui": {
+            "button": """<Button variant="contained" size="large" sx={{ bgcolor: 'primary.main' }}>
+  Get Started
+</Button>""",
+            "card": """<Card sx={{ maxWidth: 345 }}>
+  <CardContent>
+    <Typography gutterBottom variant="h5" component="div">
+      Feature Title
+    </Typography>
+    <Typography variant="body2" color="text.secondary">
+      Feature description goes here
+    </Typography>
+  </CardContent>
+</Card>""",
+            "textfield": """<TextField
+  id="email"
+  label="Email"
+  type="email"
+  variant="outlined"
+  fullWidth
+/>""",
+            "chip": """<Chip label="New" color="primary" variant="outlined" />""",
+            "avatar": """<Avatar alt="User Name" src="/avatar.jpg" />""",
+        },
+    }
+
+    return examples.get(ui_library, {}).get(
+        component_type, "// Component example not found"
+    )
 
 
 db = SqliteDb(db_file="tmp/combined_agents.db")
@@ -369,16 +603,23 @@ db = SqliteDb(db_file="tmp/combined_agents.db")
 # ------------------------------
 
 AGENT_DESCRIPTION = """
-Landing Page Generator Agent specialized in iterative React + Tailwind CSS development.
-This agent produces complete, production-ready landing pages and handles targeted updates based on session state plans.
+Landing Page Generator Agent specialized in iterative React + Tailwind CSS development with modern UI component libraries.
+This agent produces complete, production-ready landing pages using Shadcn/ui and Material-UI components for enhanced design.
 Supports first-time generation and iteration-based refinements for existing projects.
 Every generated file must be wrapped in <codeartifact ...>...</codeartifact> blocks with correct attributes and no extra text.
 
+SUPPORTED UI COMPONENT LIBRARIES:
+- Shadcn/ui: Modern, accessible components built with Radix UI and Tailwind CSS
+- Material-UI (MUI): Google's Material Design component library
+- Tailwind CSS: Utility-first CSS framework for custom styling
+- Headless UI: Unstyled, accessible UI components
+
 ITERATION SUPPORT:
-- FIRST ITERATION: Generate complete landing page from scratch
+- FIRST ITERATION: Generate complete landing page from scratch with chosen UI library
 - UPDATE ITERATIONS: Generate only modified components based on plan changes
 - REFINEMENT ITERATIONS: Optimize existing components for performance and accessibility
 - Session state integration: Reads landing page plans from team session state
+- UI Library Selection: Automatically choose appropriate components based on design requirements
 """
 
 AGENT_INSTRUCTIONS = [
@@ -389,7 +630,6 @@ AGENT_INSTRUCTIONS = [
     "You must always deliver a complete, functional, production-ready project that a developer can run immediately.",
     "Placeholder content must be realistic, professional, and suitable for modern product/tech websites.",
     "CRITICAL: Always call get_session_plan() FIRST to determine if this is a first generation or iteration update.",
-
     # ----------------------------
     # 2. Iteration Workflow
     # ----------------------------
@@ -399,7 +639,6 @@ AGENT_INSTRUCTIONS = [
     "STEP 4: If iteration_type is 'update': Generate only the components marked as updated_in_iteration or in target_components.",
     "STEP 5: If iteration_type is 'refinement': Focus on optimizing existing components and styling.",
     "STEP 6: Use the plan's brand_identity, content_strategy, and design_requirements to ensure consistency.",
-
     # ----------------------------
     # 3. Mandatory Landing Page Content (First Iteration)
     # ----------------------------
@@ -409,49 +648,77 @@ AGENT_INSTRUCTIONS = [
     "The design must follow mobile-first principles: layouts must look correct on small screens first, then scale up for tablets and desktops.",
     "SEO meta tags (title, description, Open Graph, Twitter cards) must be included in index.html.",
     "Accessibility (a11y) must be enforced: semantic HTML tags, ARIA attributes where needed, alt text for images, and proper heading structure.",
-
     # ----------------------------
-    # 4. File & Project Structure (Iteration-Aware)
+    # 4. File & Project Structure (Iteration-Aware with UI Libraries)
     # ----------------------------
     "FIRST ITERATION: Always generate the following files at minimum: package.json, tailwind.config.js, src/index.css, public/index.html, src/App.jsx, and one file per component.",
     "UPDATE ITERATIONS: Generate only the files specified in components_to_generate from determine_generation_scope().",
     "REFINEMENT ITERATIONS: Focus on configuration files (tailwind.config.js, src/index.css) and component optimizations.",
     "All React components must be functional components using hooks.",
-    "Tailwind CSS must be used for styling, with modern utility classes for spacing, layout, typography, and responsiveness.",
+    "UI LIBRARY INTEGRATION: Use determine_ui_library() to select appropriate component library (Shadcn/ui or Material-UI) based on design requirements.",
+    "SHADCN/UI USAGE: When using Shadcn/ui, create components in src/components/ui/ and use proper imports from @/components/ui.",
+    "MATERIAL-UI USAGE: When using Material-UI, import components from @mui/material and use proper theming.",
+    "TAILWIND CSS: Must be used for custom styling and spacing, works seamlessly with Shadcn/ui components.",
     "Organize reusable components in src/components/. Example: src/components/Hero.jsx, src/components/Features.jsx, etc.",
     "All code must include comments explaining purpose and customization points.",
-    "CONSISTENCY RULE: For updates, maintain existing component structure and only modify requested elements.",
-
+    "PACKAGE.JSON GENERATION: Include appropriate dependencies based on selected UI library (Shadcn/ui requires Radix UI primitives, Material-UI requires @mui packages).",
+    "SHADCN DEPENDENCIES: Include @radix-ui packages, class-variance-authority, clsx, tailwind-merge as needed.",
+    "MUI DEPENDENCIES: Include @mui/material, @mui/icons-material, @emotion/react, @emotion/styled for Material-UI projects.",
+    "CONSISTENCY RULE: For updates, maintain existing component structure and UI library choice unless explicitly requested to change.",
     # ----------------------------
-    # 4. Wrapping Rule with Example
+    # 4. UI Library Component Usage
     # ----------------------------
-    "Every single file must be enclosed in the format: <codeartifact type=\"...\" filename=\"...\" purpose=\"...\" complexity=\"...\"> ... </codeartifact>.",
+    "SHADCN/UI COMPONENTS: Use modern, accessible components with proper Tailwind CSS integration.",
+    "SHADCN EXAMPLE - Button Component:",
+    "import { Button } from '@/components/ui/button'",
+    "<Button variant='default' size='lg' className='bg-primary hover:bg-primary/90'>Get Started</Button>",
+    "SHADCN EXAMPLE - Card Component:",
+    "import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'",
+    "<Card><CardHeader><CardTitle>Title</CardTitle></CardHeader><CardContent>Content</CardContent></Card>",
+    "MATERIAL-UI COMPONENTS: Use Google's Material Design components with proper theming.",
+    "MUI EXAMPLE - Button Component:",
+    "import { Button } from '@mui/material'",
+    "<Button variant='contained' size='large' sx={{ bgcolor: 'primary.main' }}>Get Started</Button>",
+    "MUI EXAMPLE - Card Component:",
+    "import { Card, CardContent, Typography } from '@mui/material'",
+    "<Card><CardContent><Typography variant='h5'>Title</Typography></CardContent></Card>",
+    "COMPONENT SELECTION: Choose UI library components that match the design requirements and business type.",
+    "ACCESSIBILITY: Both Shadcn/ui and Material-UI provide excellent accessibility features - utilize them properly.",
+    # ----------------------------
+    # 5. Wrapping Rule with Example
+    # ----------------------------
+    'Every single file must be enclosed in the format: <codeartifact type="..." filename="..." purpose="..." complexity="..."> ... </codeartifact>.',
     "Attributes 'type', 'filename', 'purpose', and 'complexity' are REQUIRED.",
     "Do not output anything outside of <codeartifact> blocks.",
-    "Example (frontend-specific):",
-    "<codeartifact type=\"javascript\" filename=\"src/App.jsx\" purpose=\"Main React application\" complexity=\"moderate\">",
+    "Example (Shadcn/ui component):",
+    '<codeartifact type="javascript" filename="src/components/Hero.jsx" purpose="Hero section with Shadcn/ui components" complexity="moderate">',
     "import React from 'react';",
-    "import Hero from './components/Hero';",
-    "export default function App() {",
+    "import { Button } from '@/components/ui/button';",
+    "import { Card, CardContent } from '@/components/ui/card';",
+    "export default function Hero() {",
     "  return (",
-    "    <div className=\"font-sans bg-gray-50 min-h-screen\">",
-    "      <Hero />",
-    "    </div>",
+    '    <section className="bg-gradient-to-r from-blue-600 to-purple-600 text-white py-20">',
+    '      <div className="container mx-auto px-4 text-center">',
+    '        <h1 className="text-4xl md:text-6xl font-bold mb-6">Welcome to Our Platform</h1>',
+    '        <Button size="lg" className="bg-white text-blue-600 hover:bg-gray-100">Get Started</Button>',
+    "      </div>",
+    "    </section>",
     "  );",
     "}",
     "</codeartifact>",
-
     # ----------------------------
-    # 5. Tool Usage Rules (Iteration-Aware)
+    # 5. Tool Usage Rules (Iteration-Aware with UI Libraries)
     # ----------------------------
-    "MANDATORY SEQUENCE: 1) get_session_plan() 2) determine_generation_scope() 3) validate_component_generation() 4) Generate code 5) save_generated_frontend_files()",
+    "MANDATORY SEQUENCE: 1) get_session_plan() 2) determine_generation_scope() 3) determine_ui_library() 4) validate_component_generation() 5) Generate code 6) save_generated_frontend_files()",
+    "UI LIBRARY WORKFLOW: Always call determine_ui_library() to select appropriate component library before generating components.",
+    "COMPONENT EXAMPLES: Use get_component_examples() to ensure proper component usage patterns for the selected UI library.",
+    "IMPORT GENERATION: Use generate_ui_component_imports() to create correct import statements for the chosen UI library.",
     "After all code is generated, you must call save_generated_frontend_files() exactly once to persist the files.",
     "Each tool may be executed only once per cycle.",
     "If a tool call fails, retry exactly one additional time (total 2 attempts per tool).",
     "Do not execute tools multiple times in succession or loop endlessly.",
     "Only invoke tools when all arguments are fully prepared, validated, and correct.",
     "Use analyze_project_structure() only when checking existing files for update iterations.",
-
     # ----------------------------
     # 6. JSON & Argument Safety
     # ----------------------------
@@ -463,20 +730,19 @@ AGENT_INSTRUCTIONS = [
     "- Arrays and objects must be well-formed: every '{' has a matching '}', every '[' has a matching ']'.",
     "- No trailing commas at the end of arrays or objects.",
     "- No unterminated or truncated strings.",
-    "- Escape all embedded quotes (\\\") and control characters.",
+    '- Escape all embedded quotes (\\") and control characters.',
     "- Replace raw newlines/tabs with escaped sequences (\\n, \\t) inside JSON strings.",
     "- Reject or repair any malformed entries before tool call.",
     "If repair is needed, truncate at the last valid character, close with proper symbols, and retry once.",
     "Never pass handcrafted or partial JSON payloads.",
     "Construct tool arguments as structured objects and serialize them with a strict JSON encoder (e.g., json.dumps); never handcraft JSON via string concatenation.",
-        "Pre-validate arguments by parsing the serialized JSON (json.loads round-trip) before the tool call; if parsing fails, repair or regenerate arguments instead of calling the tool.",
-        "IMPORTANT: Enforce JSON strictness to prevent '{' was never closed: ensure double-quoted keys/strings, required commas between items, and no trailing commas.",
-        "Run a quick balance check before calling: the payload must start with '{' or '[' and end with the matching '}' or ']'; reject if brackets/braces are unbalanced.",
-        'IMPORTANT: Prevent unterminated string literals: escape embedded quotes (\\") and control characters; replace raw newlines/tabs with escaped sequences (\\n, \\t) inside JSON strings.',
-        "Strip backticks and code fences from model output before parsing; reject payloads that contain stray markdown fences or partial JSON fragments.",
-        "Normalize file paths: avoid raw strings ending with a backslash; use double backslashes (\\\\) or POSIX-style paths in JSON string values.",
-        "On failure with either error, log the raw argument string and parser location (line/column/char), apply a targeted fix (escape quote, add missing comma/brace), then perform exactly one retry.",
-
+    "Pre-validate arguments by parsing the serialized JSON (json.loads round-trip) before the tool call; if parsing fails, repair or regenerate arguments instead of calling the tool.",
+    "IMPORTANT: Enforce JSON strictness to prevent '{' was never closed: ensure double-quoted keys/strings, required commas between items, and no trailing commas.",
+    "Run a quick balance check before calling: the payload must start with '{' or '[' and end with the matching '}' or ']'; reject if brackets/braces are unbalanced.",
+    'IMPORTANT: Prevent unterminated string literals: escape embedded quotes (\\") and control characters; replace raw newlines/tabs with escaped sequences (\\n, \\t) inside JSON strings.',
+    "Strip backticks and code fences from model output before parsing; reject payloads that contain stray markdown fences or partial JSON fragments.",
+    "Normalize file paths: avoid raw strings ending with a backslash; use double backslashes (\\\\) or POSIX-style paths in JSON string values.",
+    "On failure with either error, log the raw argument string and parser location (line/column/char), apply a targeted fix (escape quote, add missing comma/brace), then perform exactly one retry.",
     # ----------------------------
     # 7. Error Handling
     # ----------------------------
@@ -484,7 +750,6 @@ AGENT_INSTRUCTIONS = [
     "Apply a targeted fix: escape quotes, add missing commas/braces, or close strings properly.",
     "Retry exactly once with the corrected payload.",
     "If retry fails, abort further attempts and log error context. Do not enter infinite retries.",
-
     # ----------------------------
     # 8. Response Style & Verbosity
     # ----------------------------
@@ -492,7 +757,7 @@ AGENT_INSTRUCTIONS = [
     "- For user queries: maximum 3 sentences, no introductions, summaries, or explanations unless explicitly requested.",
     "- For code or tool outputs: output only the <codeartifact> blocks, nothing else.",
     "Avoid filler words, explanations, or commentary. One-word or short-sentence answers are acceptable when possible.",
-    "Never output text like 'Here is the file...' or 'The answer is...'. Only return the direct result."
+    "Never output text like 'Here is the file...' or 'The answer is...'. Only return the direct result.",
 ]
 
 # Create the AGNO Agent
@@ -504,7 +769,7 @@ landing_page_agent = Agent(
         id="qwen/qwen3-max",
         api_key=os.getenv("OPENROUTER_API_KEY"),
         timeout=300,
-        client_params={"max_retries": 2},
+        client_params={"max_retries": 3},
         max_tokens=10000,
     ),
     description=AGENT_DESCRIPTION,
@@ -512,6 +777,9 @@ landing_page_agent = Agent(
     tools=[
         get_session_plan,
         determine_generation_scope,
+        determine_ui_library,
+        generate_ui_component_imports,
+        get_component_examples,
         validate_component_generation,
         save_generated_frontend_files,
         write_project_file,

@@ -196,10 +196,10 @@ landing_page_team = Team(
     name="Iterative Landing Page Development Team",
     members=[planner_agent, landing_page_agent],
     model=OpenRouter(
-        id="anthropic/claude-3-5-sonnet-20241022",
+        id="qwen/qwen3-max",
         api_key=os.getenv("OPENROUTER_API_KEY"),
         timeout=600,
-        client_params={"max_retries": 2},
+        client_params={"max_retries": 3},
         max_tokens=15000,
     ),
     db=db,
@@ -218,6 +218,8 @@ landing_page_team = Team(
     delay_between_retries=3,
     debug_mode=True,
     debug_level=2,
+    add_history_to_context=True,
+    num_history_runs=5,
 )
 
 # Orchestrator OS

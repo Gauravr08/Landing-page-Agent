@@ -583,9 +583,9 @@ planner_agent = Agent(
     model=OpenRouter(
         id="qwen/qwen3-max",
         api_key=OPENROUTER_API_KEY,
-        timeout=180,
+        timeout=300,
         max_tokens=8000,
-        client_params={"max_retries": 2},
+        client_params={"max_retries": 3},
     ),
     description=PLANNER_DESCRIPTION,
     instructions=PLANNER_INSTRUCTIONS,
