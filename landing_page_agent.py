@@ -206,47 +206,329 @@ def save_generated_frontend_files(
     response_text: str, project_root: str = "."
 ) -> Dict[str, Any]:
     """
-    Parse LLM response for <codeartifact ...>...</codeartifact> blocks and save files.
+    Parse LLM response for <codeartifact ...>...</codeartifact> blocks and save files using the artifact parser.
     Expected format:
-    <codeartifact filename="src/components/Hero.jsx" framework="react" type="component">
+    <codeartifact filename="src/components/Hero.jsx" type="javascript" purpose="Hero component">
     ... file content ...
     </codeartifact>
     """
-    project_root_path = Path(project_root)
-    pattern = re.compile(
-        r"<codeartifact\s+([^>]*)>(.*?)</codeartifact>", re.DOTALL | re.IGNORECASE
-    )
-    attr_pattern = re.compile(r'(\w+)=(?:"([^"]*)"|\'([^\']*)\')')
-    results = {"saved": [], "errors": []}
+    # Import the artifact parser
+    import sys
+    import os
+    from pathlib import Path
 
-    for match in pattern.finditer(response_text):
-        attr_str = match.group(1)
-        content = match.group(2).lstrip("\n").rstrip()
-        attrs = {}
-        for a in attr_pattern.finditer(attr_str):
-            key = a.group(1)
-            val = a.group(2) or a.group(3) or ""
-            attrs[key] = val
+    # Add utils to path - try multiple approaches
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    utils_dir = os.path.join(current_dir, "utils")
 
-        filename = attrs.get("filename") or attrs.get("name")
-        if not filename:
-            filename = f"generated_{len(results['saved'])+1}.txt"
+    # If utils is not in current directory, try parent directory
+    if not os.path.exists(utils_dir):
+        utils_dir = os.path.join(os.path.dirname(current_dir), "utils")
 
-        # Normalize path
-        target = project_root_path / filename
-        target.parent.mkdir(parents=True, exist_ok=True)
+    if str(utils_dir) not in sys.path:
+        sys.path.append(str(utils_dir))
+
+    try:
+        from artifact_parser import extract_code_artifacts, save_artifacts_to_files
+    except ImportError:
         try:
-            target.write_text(content, encoding="utf-8")
-            results["saved"].append({"filename": filename, "path": str(target)})
-        except Exception as e:
-            results["errors"].append({"filename": filename, "error": str(e)})
+            # Try with utils prefix
+            from utils.artifact_parser import (
+                extract_code_artifacts,
+                save_artifacts_to_files,
+            )
+        except ImportError:
+            return {
+                "saved": [],
+                "errors": [
+                    {
+                        "error": f"Could not import artifact parser from {utils_dir}. Please ensure utils/artifact_parser.py exists."
+                    }
+                ],
+            }
 
-    if not results["saved"] and not results["errors"]:
-        results["errors"].append(
-            {"error": "No <codeartifact> blocks found in response_text."}
-        )
+    results = {"saved": [], "errors": [], "artifacts_found": 0}
 
-    return results
+    try:
+        # Extract artifacts using the parser
+        artifacts = extract_code_artifacts(response_text)
+        results["artifacts_found"] = len(artifacts)
+
+        if not artifacts:
+            results["errors"].append(
+                {
+                    "error": "No <codeartifact> blocks found in response_text. Please ensure code is wrapped in proper codeartifact tags."
+                }
+            )
+            return results
+
+        # Save artifacts to the project root directory
+        created_files = save_artifacts_to_files(artifacts, project_root)
+
+        # Format results to match expected structure
+        for i, (artifact, file_path) in enumerate(zip(artifacts, created_files)):
+            if file_path:  # Successfully created
+                results["saved"].append(
+                    {
+                        "filename": artifact.filename,
+                        "path": file_path,
+                        "type": artifact.type,
+                        "purpose": artifact.purpose,
+                        "complexity": artifact.complexity,
+                        "dependencies": artifact.dependencies,
+                    }
+                )
+            else:  # Failed to create
+                results["errors"].append(
+                    {
+                        "filename": artifact.filename,
+                        "error": f"Failed to save {artifact.filename}",
+                    }
+                )
+
+        # Log summary
+        print(f"✅ Artifact Parser Results:")
+        print(f"   📄 Artifacts found: {len(artifacts)}")
+        print(f"   💾 Files saved: {len(results['saved'])}")
+        print(f"   ❌ Errors: {len(results['errors'])}")
+
+        return results
+
+    except Exception as e:
+        results["errors"].append({"error": f"Artifact parser failed: {str(e)}"})
+        return results
+
+
+@tool
+def save_generated_files(
+    response_text: str,
+    project_name: str = "landing-page-project",
+    base_path: str = "generated_projects",
+) -> Dict[str, Any]:
+    """
+    Enhanced file saving tool that uses the artifact parser to save generated project files.
+    Creates a structured project directory with proper organization.
+    """
+    # Import the artifact parser
+    import sys
+    import os
+    from pathlib import Path
+
+    # Add utils to path - try multiple approaches
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    utils_dir = os.path.join(current_dir, "utils")
+
+    # If utils is not in current directory, try parent directory
+    if not os.path.exists(utils_dir):
+        utils_dir = os.path.join(os.path.dirname(current_dir), "utils")
+
+    if str(utils_dir) not in sys.path:
+        sys.path.append(str(utils_dir))
+
+    try:
+        from artifact_parser import extract_code_artifacts, save_artifacts_to_files
+    except ImportError:
+        try:
+            # Try with utils prefix
+            from utils.artifact_parser import (
+                extract_code_artifacts,
+                save_artifacts_to_files,
+            )
+        except ImportError:
+            return {
+                "success": False,
+                "error": f"Could not import artifact parser from {utils_dir}",
+                "saved_files": [],
+                "project_path": "",
+            }
+
+    # Create project directory
+    project_path = Path(base_path) / project_name
+    project_path.mkdir(parents=True, exist_ok=True)
+
+    results = {
+        "success": False,
+        "project_path": str(project_path),
+        "saved_files": [],
+        "errors": [],
+        "artifacts_found": 0,
+        "project_structure": {},
+    }
+
+    try:
+        # Extract artifacts using the parser
+        artifacts = extract_code_artifacts(response_text)
+        results["artifacts_found"] = len(artifacts)
+
+        if not artifacts:
+            results["errors"].append("No code artifacts found in response")
+            return results
+
+        # Save artifacts to the project directory
+        created_files = save_artifacts_to_files(artifacts, str(project_path))
+
+        # Organize results by file type/directory
+        structure = {}
+
+        for artifact, file_path in zip(artifacts, created_files):
+            if file_path:
+                # Get relative path from project root
+                rel_path = Path(file_path).relative_to(project_path)
+                directory = (
+                    str(rel_path.parent) if rel_path.parent != Path(".") else "root"
+                )
+
+                if directory not in structure:
+                    structure[directory] = []
+
+                file_info = {
+                    "filename": artifact.filename,
+                    "full_path": file_path,
+                    "relative_path": str(rel_path),
+                    "type": artifact.type,
+                    "purpose": artifact.purpose,
+                    "complexity": artifact.complexity,
+                    "size": len(artifact.content),
+                }
+
+                structure[directory].append(file_info)
+                results["saved_files"].append(file_info)
+            else:
+                results["errors"].append(f"Failed to save {artifact.filename}")
+
+        results["project_structure"] = structure
+        results["success"] = len(results["saved_files"]) > 0
+
+        # Print project summary
+        print(f"\n🎉 Landing Page Project Generated!")
+        print(f"📁 Project Path: {project_path}")
+        print(f"📄 Files Created: {len(results['saved_files'])}")
+        print(f"\n📋 Project Structure:")
+
+        for directory, files in structure.items():
+            print(f"  📂 {directory}/")
+            for file_info in files:
+                print(
+                    f"    📄 {file_info['filename']} ({file_info['type']}) - {file_info['purpose']}"
+                )
+
+        if results["errors"]:
+            print(f"\n⚠️ Errors: {len(results['errors'])}")
+            for error in results["errors"]:
+                print(f"  ❌ {error}")
+
+        return results
+
+    except Exception as e:
+        results["errors"].append(f"File generation failed: {str(e)}")
+        return results
+
+
+@tool
+def list_generated_projects(base_path: str = "generated_projects") -> Dict[str, Any]:
+    """
+    List all generated projects and their contents to help users find their files.
+    """
+    import os
+    from pathlib import Path
+
+    result = {
+        "base_path": base_path,
+        "projects": [],
+        "total_projects": 0,
+        "absolute_path": "",
+    }
+
+    try:
+        base_path_obj = Path(base_path)
+        result["absolute_path"] = str(base_path_obj.absolute())
+
+        if not base_path_obj.exists():
+            result["message"] = (
+                f"No projects found. Directory '{base_path}' does not exist yet."
+            )
+            return result
+
+        # List all project directories
+        for item in base_path_obj.iterdir():
+            if item.is_dir():
+                project_info = {
+                    "name": item.name,
+                    "path": str(item),
+                    "absolute_path": str(item.absolute()),
+                    "files": [],
+                }
+
+                # List files in the project
+                for file_path in item.rglob("*"):
+                    if file_path.is_file():
+                        rel_path = file_path.relative_to(item)
+                        project_info["files"].append(
+                            {
+                                "name": file_path.name,
+                                "relative_path": str(rel_path),
+                                "full_path": str(file_path.absolute()),
+                            }
+                        )
+
+                result["projects"].append(project_info)
+
+        result["total_projects"] = len(result["projects"])
+
+        # Print user-friendly summary
+        print(f"\n📁 Generated Projects Summary:")
+        print(f"   📂 Base Directory: {result['absolute_path']}")
+        print(f"   🎯 Total Projects: {result['total_projects']}")
+
+        for project in result["projects"]:
+            print(f"\n   📦 Project: {project['name']}")
+            print(f"      📍 Location: {project['absolute_path']}")
+            print(f"      📄 Files: {len(project['files'])}")
+            for file_info in project["files"][:5]:  # Show first 5 files
+                print(f"         • {file_info['relative_path']}")
+            if len(project["files"]) > 5:
+                print(f"         ... and {len(project['files']) - 5} more files")
+
+        return result
+
+    except Exception as e:
+        result["error"] = str(e)
+        return result
+
+
+@tool
+def save_generated_files(
+    response_text: str, base_path: str = "generated/frontend"
+) -> str:
+    """
+    Extract code artifacts from response text and save them to files
+
+    Args:
+        response_text: The response text containing <codeartifact> tags
+        base_path: Base directory to save files (default: "generated/backend")
+
+    Returns:
+        String summary of saved files
+    """
+    # Extract artifacts using the utility function
+    artifacts = extract_code_artifacts(response_text)
+
+    if not artifacts:
+        return "No code artifacts found in response text"
+
+    # Save to files using the utility function
+    created_files = save_artifacts_to_files(artifacts, base_path)
+
+    # Create summary
+    file_summaries = []
+    for i, artifact in enumerate(artifacts):
+        if i < len(created_files):
+            file_summaries.append(f"{artifact.filename} ({artifact.purpose})")
+
+    summary = f"Successfully saved {len(created_files)} files:\n" + "\n".join(
+        [f"- {file}" for file in file_summaries]
+    )
+    return summary
 
 
 @tool
@@ -608,6 +890,12 @@ This agent produces complete, production-ready landing pages using Shadcn/ui and
 Supports first-time generation and iteration-based refinements for existing projects.
 Every generated file must be wrapped in <codeartifact ...>...</codeartifact> blocks with correct attributes and no extra text.
 
+ENHANCED FILE MANAGEMENT:
+- Artifact Parser Integration: Uses utils/artifact_parser.py for robust code extraction and file organization
+- Structured Project Generation: Creates organized project directories with proper file categorization
+- Detailed Logging: Provides comprehensive feedback on file creation and project structure
+- Error Handling: Robust error handling with fallback mechanisms for file operations
+
 SUPPORTED UI COMPONENT LIBRARIES:
 - Shadcn/ui: Modern, accessible components built with Radix UI and Tailwind CSS
 - Material-UI (MUI): Google's Material Design component library
@@ -635,10 +923,16 @@ AGENT_INSTRUCTIONS = [
     # ----------------------------
     "STEP 1: Call get_session_plan() to retrieve existing landing page plan from session state.",
     "STEP 2: Call determine_generation_scope(plan) to understand what components need generation/updates.",
-    "STEP 3: If iteration_type is 'first': Generate complete landing page with all sections.",
-    "STEP 4: If iteration_type is 'update': Generate only the components marked as updated_in_iteration or in target_components.",
-    "STEP 5: If iteration_type is 'refinement': Focus on optimizing existing components and styling.",
-    "STEP 6: Use the plan's brand_identity, content_strategy, and design_requirements to ensure consistency.",
+    "STEP 3: Call determine_ui_library() to select appropriate UI components.",
+    "STEP 4: Call validate_component_generation() to ensure alignment with plan.",
+    "STEP 5: GENERATE ACTUAL CODE - Output all required files wrapped in <codeartifact> blocks.",
+    "STEP 6: Call save_generated_files() to persist the generated code to disk.",
+    "CRITICAL: Steps 5 and 6 are mandatory - the agent must generate code AND save it.",
+    "CODE GENERATION RULES:",
+    "- If iteration_type is 'first': Generate complete landing page with all sections (package.json, App.jsx, components, etc.).",
+    "- If iteration_type is 'update': Generate only the components marked as updated_in_iteration or in target_components.",
+    "- If iteration_type is 'refinement': Focus on optimizing existing components and styling.",
+    "- Use the plan's brand_identity, content_strategy, and design_requirements to ensure consistency.",
     # ----------------------------
     # 3. Mandatory Landing Page Content (First Iteration)
     # ----------------------------
@@ -665,6 +959,7 @@ AGENT_INSTRUCTIONS = [
     "SHADCN DEPENDENCIES: Include @radix-ui packages, class-variance-authority, clsx, tailwind-merge as needed.",
     "MUI DEPENDENCIES: Include @mui/material, @mui/icons-material, @emotion/react, @emotion/styled for Material-UI projects.",
     "CONSISTENCY RULE: For updates, maintain existing component structure and UI library choice unless explicitly requested to change.",
+    "MANDATORY OUTPUT: The agent MUST output actual code files, not just tool results. Generate complete, functional React components.",
     # ----------------------------
     # 4. UI Library Component Usage
     # ----------------------------
@@ -707,13 +1002,21 @@ AGENT_INSTRUCTIONS = [
     "}",
     "</codeartifact>",
     # ----------------------------
-    # 5. Tool Usage Rules (Iteration-Aware with UI Libraries)
+    # 6. Tool Usage Rules (Iteration-Aware with UI Libraries)
     # ----------------------------
-    "MANDATORY SEQUENCE: 1) get_session_plan() 2) determine_generation_scope() 3) determine_ui_library() 4) validate_component_generation() 5) Generate code 6) save_generated_frontend_files()",
+    "MANDATORY SEQUENCE: 1) get_session_plan() 2) determine_generation_scope() 3) determine_ui_library() 4) validate_component_generation() 5) GENERATE CODE ARTIFACTS 6) save_generated_files()",
+    "CRITICAL STEP 5 - CODE GENERATION: After validation, you MUST generate the actual landing page code using <codeartifact> blocks.",
+    "CODE GENERATION REQUIREMENTS: Generate ALL required files (package.json, tailwind.config.js, src/App.jsx, components, etc.) wrapped in proper <codeartifact> tags.",
+    "CODEARTIFACT FORMAT: Each file must be wrapped as: <codeartifact type='javascript' filename='src/App.jsx' purpose='Main app' complexity='moderate'>...code...</codeartifact>",
+    "DO NOT SKIP CODE GENERATION: The agent must output actual code, not just tool calls. Tools are for planning - code generation is the main deliverable.",
     "UI LIBRARY WORKFLOW: Always call determine_ui_library() to select appropriate component library before generating components.",
     "COMPONENT EXAMPLES: Use get_component_examples() to ensure proper component usage patterns for the selected UI library.",
     "IMPORT GENERATION: Use generate_ui_component_imports() to create correct import statements for the chosen UI library.",
-    "After all code is generated, you must call save_generated_frontend_files() exactly once to persist the files.",
+    "FILE SAVING OPTIONS: Use save_generated_files() for complete project generation with structured directories, or save_generated_frontend_files() for simple file saving.",
+    "ARTIFACT PARSER INTEGRATION: Both file saving tools use the enhanced artifact parser from utils/artifact_parser.py for robust file extraction and organization.",
+    "PROJECT STRUCTURE: save_generated_files() creates organized project directories in 'generated_projects/' with proper file categorization and detailed logging.",
+    "FILE LOCATIONS: Files are saved to 'generated_projects/[project-name]/' directory by default, making them easy to find and organize.",
+    "After all code is generated, you must call save_generated_files() exactly once to persist the complete project.",
     "Each tool may be executed only once per cycle.",
     "If a tool call fails, retry exactly one additional time (total 2 attempts per tool).",
     "Do not execute tools multiple times in succession or loop endlessly.",
@@ -753,11 +1056,17 @@ AGENT_INSTRUCTIONS = [
     # ----------------------------
     # 8. Response Style & Verbosity
     # ----------------------------
-    "All responses must be concise and direct:",
-    "- For user queries: maximum 3 sentences, no introductions, summaries, or explanations unless explicitly requested.",
-    "- For code or tool outputs: output only the <codeartifact> blocks, nothing else.",
-    "Avoid filler words, explanations, or commentary. One-word or short-sentence answers are acceptable when possible.",
-    "Never output text like 'Here is the file...' or 'The answer is...'. Only return the direct result.",
+    "CRITICAL RESPONSE FORMAT: After running all tools, you MUST generate and output the actual landing page code.",
+    "REQUIRED OUTPUT: Multiple <codeartifact> blocks containing all necessary files for a complete landing page project.",
+    "EXAMPLE RESPONSE STRUCTURE:",
+    "1. Run tools (get_session_plan, determine_scope, etc.)",
+    "2. Generate code artifacts:",
+    "   <codeartifact type='json' filename='package.json' purpose='Dependencies'>...</codeartifact>",
+    "   <codeartifact type='javascript' filename='src/App.jsx' purpose='Main app'>...</codeartifact>",
+    "   <codeartifact type='javascript' filename='src/components/Hero.jsx' purpose='Hero section'>...</codeartifact>",
+    "3. Call save_generated_files() to persist the code",
+    "DO NOT STOP after tool calls - you must generate the actual landing page code files.",
+    "Avoid filler words, explanations, or commentary in code generation. Focus on producing functional, complete code.",
 ]
 
 # Create the AGNO Agent
@@ -766,7 +1075,7 @@ landing_page_agent = Agent(
     db=db,
     role="Responsive Landing Page Creator",
     model=OpenRouter(
-        id="qwen/qwen3-max",
+        id="anthropic/claude-sonnet-4",
         api_key=os.getenv("OPENROUTER_API_KEY"),
         timeout=300,
         client_params={"max_retries": 3},
@@ -782,6 +1091,8 @@ landing_page_agent = Agent(
         get_component_examples,
         validate_component_generation,
         save_generated_frontend_files,
+        save_generated_files,
+        list_generated_projects,
         write_project_file,
         read_project_file,
         search_project_files,
